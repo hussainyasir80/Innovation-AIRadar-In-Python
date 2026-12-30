@@ -12,6 +12,7 @@ import html
 import json
 import os
 import smtplib
+import ssl
 from collections import defaultdict
 from datetime import datetime, timezone
 from email.mime.multipart import MIMEMultipart
@@ -170,35 +171,68 @@ def send_single_email(
     html_body: str,
     gmail_address: str,
     gmail_app_password: str,
-) -> Tuple[bool, str]:
-    """Send one individual HTML email over Gmail SMTP (STARTTLS)."""
+):
     if not is_valid_email(recipient_email):
-        return False, "Invalid email format"
+        return False, "Invalid email address"
+
     if not gmail_address or not gmail_app_password:
-        return False, "Missing GMAIL_ADDRESS or GMAIL_APP_PASSWORD"
+        return False, "Gmail credentials are missing"
 
     msg = MIMEMultipart("alternative")
     msg["From"] = f"InnovationRadar AI <{gmail_address}>"
     msg["To"] = recipient_email
     msg["Subject"] = subject
-    plain_fallback = (
-        f"{subject}\n\n"
-        "Please open this email in an HTML-capable client to view the full InnovationRadar AI digest.\n"
-        f"To unsubscribe, reply to {gmail_address} with 'UNSUBSCRIBE'."
-    )
-    msg.attach(MIMEText(plain_fallback, "plain", "utf-8"))
+
+    msg.attach(MIMEText(subject, "plain", "utf-8"))
     msg.attach(MIMEText(html_body, "html", "utf-8"))
 
+    context = ssl.create_default_context()
+    errors = []
+
+    # Try Gmail SSL port 465 first
     try:
-        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=20) as server:
-            server.ehlo()
-            server.starttls()
+        with smtplib.SMTP_SSL(
+            "smtp.gmail.com",
+            465,
+            timeout=30,
+            context=context
+        ) as server:
             server.ehlo()
             server.login(gmail_address, gmail_app_password)
-            server.sendmail(gmail_address, [recipient_email], msg.as_string())
-        return True, "Sent"
+            server.sendmail(
+                gmail_address,
+                [recipient_email],
+                msg.as_string()
+            )
+
+        return True, "Email sent successfully using SSL port 465"
+
     except Exception as exc:
-        return False, str(exc)[:180]
+        errors.append(f"Port 465: {type(exc).__name__}: {exc}")
+
+    # Fallback to STARTTLS port 587
+    try:
+        with smtplib.SMTP(
+            "smtp.gmail.com",
+            587,
+            timeout=30
+        ) as server:
+            server.ehlo()
+            server.starttls(context=context)
+            server.ehlo()
+            server.login(gmail_address, gmail_app_password)
+            server.sendmail(
+                gmail_address,
+                [recipient_email],
+                msg.as_string()
+            )
+
+        return True, "Email sent successfully using STARTTLS port 587"
+
+    except Exception as exc:
+        errors.append(f"Port 587: {type(exc).__name__}: {exc}")
+
+    return False, "Both Gmail SMTP connections failed:\n" + "\n".join(errors)
 
 
 def send_newsletter_bulk(
