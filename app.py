@@ -409,4 +409,8 @@ elif page == "Email Settings":
             recipient_name="Administrator",
         )
         ok, msg = send_single_email(test_recipient, "[Test] InnovationRadar AI Newsletter", html_body, addr, pw)
-        st.success(f"Test email sent to {test_recipient}.") if ok else st.error(f"Test failed: {msg}")
+        if ok:
+            st.success(f"Test email sent to {test_recipient}.")
+            st.info(msg)
+        else:
+            st.error(f"Test failed: {msg}")
